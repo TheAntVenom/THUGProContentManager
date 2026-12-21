@@ -216,7 +216,7 @@ public abstract class Store
         Recycle(r.Data, window);
     }
 
-    static void Recycle(List<string> paths, IntPtr window)
+    public static void Recycle(List<string> paths, IntPtr window)
     {
         if (paths.Count == 0) return;
         var op = new FileOp { Window = window, Func = 3, From = string.Join("\0", paths) + "\0\0",
@@ -370,6 +370,12 @@ public class LevelStore : Store
     }
 
     static bool HasFiles(string dir) { return Directory.Exists(dir) && Directory.EnumerateFiles(dir).Any(); }
+
+    // Every copy there is of something in the Data folder, given as "Pre\\x.prx" or "Levels\\x": the one the game reads first
+    public IEnumerable<string> Copies(string rel)
+    {
+        return new[] { Data }.Concat(ParkedRoots()).Select(r => Path.Combine(r, rel)).Where(p => File.Exists(p) || Directory.Exists(p));
+    }
 
     // Level data put away by hand: Data\<some folder>\Pre, \Levels, \Sounds, \Models (such as Data\UNUSED)
     IEnumerable<string> ParkedRoots()

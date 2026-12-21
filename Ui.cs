@@ -10,7 +10,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("THUG Pro Content Manager")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
 
 static class Look
 {
@@ -385,6 +385,7 @@ class MainForm : Form
     readonly bool realGame;
     readonly string game;
     Func<string> undo;          // takes back the last Apply or Import, and says what it did
+    Action release;             // lets go of what undo was keeping
 
     public MainForm(string game, bool real)
     {
@@ -447,6 +448,15 @@ class MainForm : Form
         }
     }
 
+    void SetUndo(Func<string> how, Action letGo)
+    {
+        var old = release;
+        undo = how; release = letGo;
+        if (old != null) try { old(); } catch (Exception) { }       // what couldn't go stays in its folder
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e) { SetUndo(null, null); base.OnFormClosed(e); }
+
     bool GameClosed()
     {
         if (!realGame || !new[] { "THUGPro", "THUGProLauncher" }.Any(n => Process.GetProcessesByName(n).Length > 0)) return true;
@@ -474,7 +484,7 @@ class MainForm : Form
                 "\n\nTurn them on anyway?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             string t = Tallies();
             Store.Run(moves);
-            undo = () => { Store.Run(Store.Reverse(moves)); return "The last Apply was undone."; };
+            SetUndo(() => { Store.Run(Store.Reverse(moves)); return "The last Apply was undone."; }, null);
             foreach (var p in pages) p.Restart();
             ShowState("Done - " + t + ".");
         }
@@ -497,7 +507,7 @@ class MainForm : Form
                 (p.Holds(Kind.Level) ? " Sounds and models stay, because other levels may use them." : ""),
                 "Delete " + what, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             if (!GameClosed()) return;
-            undo = null;        // it may be about files that are gone now
+            SetUndo(null, null);        // it may be about files that are gone now
             Store.Delete(r, Handle);
             p.Reload(false);
             ShowState("Deleted " + n + " " + what + ". " + (n == 1 ? "It's" : "They're") + " in the Recycle Bin.");
@@ -546,11 +556,11 @@ class MainForm : Form
 
     void Imported(List<Found> chosen, Added added)
     {
-        undo = () =>
+        SetUndo(() =>
         {
             int kept = added.Remove();
             return "The import was undone." + (kept > 0 ? " " + kept + " files were left, because they have changed since." : "");
-        };
+        }, () => added.Release(Handle));
         int first = -1;
         for (int i = 0; i < pages.Length; i++)
         {
@@ -559,7 +569,10 @@ class MainForm : Form
             if (ids.Count > 0 && first < 0) first = i;
         }
         Open(first);
-        ShowState("Imported " + chosen.Count + ", turned off for now. Tick what you want in the game, then Apply.");
+        int fresh = chosen.Count - added.Replaced;
+        ShowState((added.Replaced > 0 ? "Replaced " + added.Replaced + ". " : "") +
+            (fresh > 0 ? "Imported " + fresh + ", turned off for now. Tick what you want in the game, then Apply. " : "") +
+            (added.OldSounds > 0 ? added.OldSounds + " sound or model files differ from yours and were left as they are." : ""));
     }
 
     void Undo()
@@ -568,7 +581,7 @@ class MainForm : Form
         try
         {
             string did = undo();
-            undo = null;
+            undo = null; release = null;
             foreach (var p in pages) p.Restart();
             ShowState(did);
         }

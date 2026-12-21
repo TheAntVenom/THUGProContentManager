@@ -142,6 +142,61 @@ static class Tests
         Ok((Throws(() => tr.Plan(ls, "Disabled")) ?? "").Contains("76 tricks"), "more than 75 tricks is refused");
     }
 
+    static void Replacing()
+    {
+        string root = U, game = Path.Combine(U, "game"), src = Path.Combine(U, "src"), user = Path.Combine(game, "User");
+        U = user;
+        // On is active, with a stale parked archive and an archive only it uses; Off is turned off; Loose has no archives
+        Add("", "On", "Data\\Pre", true); Put("Data\\UNUSED\\Pre\\Oncol.prx", "stale");
+        Put("On.level.json", File.ReadAllText(Path.Combine(U, "On.level.json")).Replace("Oncol.pre", "OnOldcol.pre")); Put("Data\\Pre\\OnOldcol.prx", "old");
+        Add("Off", "Off", "Data\\Pre", true); Put("Off\\DatOnly.level.dat", "old dat"); Put("Data\\Levels\\DatOnly\\a.qb", "same");
+        Put("Loose.level.json", "{ \"scene_name\": \"Loose\", }"); Put("Data\\Levels\\Loose\\a.qb", "old"); Put("Data\\Levels\\Loose\\gone.qb", "old"); Put("Data\\UNUSED\\Levels\\Loose\\b.qb", "stale");
+        Add("", "Same", "Data\\Pre", true); Add("", "Part", "Data\\Pre", false); Add("", "Twice", "Data\\Pre", false); Add("Off", "Twice", null, false);
+        Add("", "Lender", "Data\\Pre", false); Put("Borrower.level.json", "{ \"level_pre\": \"Lenderscn.pre\" }");
+        Put("Data\\Sounds\\s\\a.snd", "mine");
+        U = Path.Combine(game, "Save"); Put("Guy.SKA", new string('a', 90112));
+        U = Path.Combine(src, "User");
+        foreach (var n in new[] { "On", "Off", "Same", "Part", "Twice", "Lender" }) Add("", n, "Data\\Pre", n != "Off");
+        foreach (var n in new[] { "On", "Off", "Part", "Twice", "Lender" }) Put("Data\\Pre\\" + n + "scn.prx", "new");
+        File.Delete(Path.Combine(U, "Data\\Pre\\Partcol.prx"));
+        Put("DatOnly.level.dat", "new dat"); Put("Data\\Levels\\DatOnly\\a.qb", "same");
+        Put("Loose.level.json", "{ \"scene_name\": \"Loose\", }"); Put("Data\\Levels\\Loose\\a.qb", "new"); Put("Data\\Levels\\Loose\\sub\\new.qb", "new");
+        Put("Data\\Sounds\\s\\a.snd", "theirs"); Put("Data\\Sounds\\s\\b.snd", "b"); Put("Guy.SKA", new string('b', 90112));
+        U = root; string before = Snap();
+        Func<string, string> read = f => { var p = Path.Combine(user, f); return File.Exists(p) ? File.ReadAllText(p) : null; };
+        Func<bool> clean = () => Directory.GetDirectories(game).Length == 2;
+
+        using (var im = new Importer(game, new Job()))
+        {
+            var f = im.Find(new[] { src, src });
+            string got = string.Join(" ", f.Select(x => x.Item.Id + ":" + x.State + (x.Replaces ? "!" : "") + (x.Want ? "+" : "")));
+            Ok(got == "DatOnly:Different! Loose:Different! Lender:Different Off:Different! On:Different! Part:Different Same:Have Twice:Different Guy.SKA:Different", "import tells what it can replace: " + got);
+            Ok(f.First(x => x.Item.Id == "Lender").Why.Contains("Borrower") && f.First(x => x.Item.Id == "Part").Why.Contains("missing") && f.First(x => x.Item.Id == "Twice").Why.Contains("two"), "and says why it can't");
+            var pick = f.Where(x => x.Replaces).ToList();
+
+            using (File.Open(Path.Combine(user, "Data\\Pre\\Onscn.prx"), FileMode.Open, FileAccess.Read, FileShare.None))
+                Ok(Throws(() => { try { im.Copy(pick, "Disabled"); } catch (IOException e) { throw new ManagerError(e.Message); } }) != null, "a file in use stops a replace");
+            Ok(Snap() == before && clean(), "with every old file back");
+            // locked against moving only, so it fails halfway through the moves
+            using (File.Open(Path.Combine(user, "Data\\Pre\\Offscn.prx"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                Ok((Throws(() => im.Copy(pick, "Disabled")) ?? "").Contains("Nothing was imported"), "failing halfway stops it too");
+            Ok(Snap() == before && clean(), "again with every old file back");
+
+            var added = im.Copy(pick, "Disabled");
+            Ok(added.Replaced == 4 && added.OldSounds == 1 && read("Data\\Sounds\\s\\a.snd") == "mine" && read("Data\\Sounds\\s\\b.snd") == "b", "replaces four, keeps the sounds you have and adds new ones");
+            Ok(read("On.level.json").Contains("Oncol.pre") && read("Data\\Pre\\Onscn.prx") == "new" && read("Data\\Pre\\Oncol.prx") == "Oncol" && read("Data\\UNUSED\\Pre\\Oncol.prx") == null && read("Data\\Pre\\OnOldcol.prx") == null, "nothing of the old version is left in use");
+            Ok(read("Off\\Off.level.json") != null && read("Off.level.json") == null && read("Off\\Off.level.dat") == null && read("Data\\Pre\\Offscn.prx") == "new", "a level that is off stays off, and its old .dat goes");
+            Ok(read("Off\\DatOnly.level.dat") == "new dat", "a level with only a .dat is replaced");
+            Ok(read("Data\\Levels\\Loose\\a.qb") == "new" && read("Data\\Levels\\Loose\\sub\\new.qb") == "new" && read("Data\\Levels\\Loose\\gone.qb") == null && read("Data\\UNUSED\\Levels\\Loose\\b.qb") == null, "a level folder is replaced whole");
+            using (var again = new Importer(game, new Job()))
+                Ok(again.Find(new[] { src }).Where(x => pick.Any(p => p.Item.Id == x.Item.Id)).All(x => x.State == State.Have), "importing it again finds nothing to replace");
+            using (var old = new Importer(game, new Job()))
+                Ok(Say(old.Find(new[] { added.Hold })).Split(' ').Count(x => x.EndsWith(":Different")) == 4, "the old versions can be imported again");
+            File.WriteAllText(Path.Combine(user, "Off\\Off.level.dat"), "written by the game");
+            Ok(added.Remove() == 0 && Snap() == before && clean(), "undo brings the old versions back exactly");
+        }
+    }
+
     // Only the plan: really deleting would fill the Recycle Bin with test files on every build.
     static void Deleting()
     {
@@ -232,6 +287,8 @@ static class Tests
         Imports();
         Directory.Delete(U, true);
         Deleting();
+        Directory.Delete(U, true);
+        Replacing();
         Directory.Delete(U, true);
         Console.WriteLine(bad == 0 ? "ALL PASS" : bad + " FAILED");
         return bad;

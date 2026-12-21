@@ -41,10 +41,15 @@ Click **Import**, or drop files onto the window. You can pick as many folders, a
 | **New** | You don't have it yet. |
 | **Adds files yours is missing** | You have the level, but not all of its files. These will complete it. |
 | **Files missing** | The download isn't complete, so the level probably won't load. |
-| **Already have it** | It's the same as yours. |
-| **Different from yours** | Yours has the same name but isn't the same. It's skipped, and yours stays as it is. |
+| **Already up to date** | It's the same as yours. |
+| **Different from yours** | Yours has the same name but isn't the same. For levels, the app asks if you want to replace yours. |
+| **Different from yours, skipped** | It can't replace yours. Hover over it to see why. Skaters, parks and tricks are always skipped, as they may be someone else's with the same name. |
 
-Tick what you want and click **Import**. Levels come in with their sounds and models. Everything starts turned off, so a big map pack can't push you over a limit: tick what you want in the game, then **Apply**. **Undo last** takes away exactly what the import added.
+Tick what you want and click **Import**. Levels come in with their sounds and models. Everything new starts turned off, so a big map pack can't push you over a limit: tick what you want in the game, then **Apply**. **Undo last** takes away exactly what the import added.
+
+**Replacing levels:** all of a level's main files are swapped together, or none are. A level that's on stays on, and one that's off stays off. Sounds and models you already have stay as they are, because other levels may use them. New ones are added.
+
+The old version waits in a `Replaced levels` folder next to `User`, so **Undo last** can bring it back. When you close the app, or once Undo last no longer covers it, that folder goes to the Recycle Bin. To get the old version back later, restore the folder and import it.
 
 > [!NOTE]
 > The app can't tell whether a level, park or skater is safe. Only import things from people you trust.
@@ -84,7 +89,7 @@ Whatever you untick moves to a sub-folder called `Disabled`, where the game does
 
 ## 🛡️ Keeping your files safe
 
-- **Nothing is overwritten.** If a file with the same name is in the way, the app leaves it alone.
+- **Nothing is overwritten without asking.** If a file with the same name is in the way, the app leaves it alone, unless you chose to replace that level.
 - **Deleting asks first**, and uses the Recycle Bin. If something won't fit in there, Windows asks before deleting it for good.
 - **All or nothing.** If a file can't be moved, the app puts everything back the way it was.
 - **No half-moved levels.** Custom levels can share sounds and models, so turning a level off only moves the small files that put it on the game's list. The rest stays where it is, ready for when you turn it back on.

@@ -83,7 +83,7 @@ class ImportForm : Form
 
         var info = Look.Bar(DockStyle.Bottom);
         var text = new Label { AutoSize = true, ForeColor = Look.Dim, Margin = new Padding(3, 4, 3, 2) };
-        text.Text = "Imported items start turned off, so they can't push you over a limit. Your originals stay where they are.";
+        text.Text = "New items start turned off, so they can't push you over a limit. Replaced levels stay on or off, as they were. The files you import from stay where they are.";
         info.Controls.Add(text);
         Label more = null;
         if (notes.Count > 0)
@@ -101,6 +101,7 @@ class ImportForm : Form
             grid.Rows[i].Tag = f;
             string tip = f.Item.Files.Count > 0 ? System.IO.Path.GetFileName(f.Item.Files[0]) : "";
             if (f.Item.Missing.Count > 0) tip = "Missing: " + string.Join(", ", f.Item.Missing);
+            if (f.Why != "") tip = f.Why;
             foreach (DataGridViewCell c in grid.Rows[i].Cells) c.ToolTipText = tip;
         }
         Look.OnTick(grid, Toggle);
@@ -109,7 +110,25 @@ class ImportForm : Form
         CancelButton = null;
         KeyPreview = true;
         KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) DialogResult = DialogResult.Cancel; };
-        Shown += (s, e) => { grid.ClearSelection(); grid.Focus(); };
+        Shown += (s, e) => { grid.ClearSelection(); grid.Focus(); AskReplace(); };
+        Colour();
+    }
+
+    // One question for all of them. It only ticks them, so single ones can still be left out.
+    bool asked;
+    void AskReplace()
+    {
+        var same = found.Where(f => f.Replaces).ToList();
+        if (asked || same.Count == 0) return;
+        asked = true;
+        Refresh();
+        bool one = same.Count == 1;
+        var answer = MessageBox.Show(this, (one ? "You already have this level, but this version is different:" : "You already have these " + same.Count + " levels, but these versions are different:") +
+            "\n\n" + string.Join("\n", same.Take(15).Select(f => f.Item.Name)) + (same.Count > 15 ? "\nand " + (same.Count - 15) + " more" : "") +
+            "\n\nReplace " + (one ? "yours" : "all of yours") + "? You can still change this in the list, and nothing happens until you click Import.\n\n" +
+            "The old " + (one ? "version goes" : "versions go") + " to the Recycle Bin when you close the app or make another change. Until then, Undo last can bring " + (one ? "it" : "them") + " back.",
+            one ? "Replace level" : "Replace levels", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        foreach (var f in same) f.Want = answer == DialogResult.Yes;
         Colour();
     }
 
@@ -124,7 +143,7 @@ class ImportForm : Form
 
     void SetAll(bool to)
     {
-        foreach (var f in found) f.Want = to && (f.State == State.New || f.State == State.Repair);
+        foreach (var f in found) f.Want = to && (f.State == State.New || f.State == State.Repair || f.Want);
         Colour();
     }
 
@@ -134,6 +153,7 @@ class ImportForm : Form
         {
             var f = (Found)r.Tag;
             r.Cells[0].Value = f.Want;
+            r.Cells[4].Value = f.Status;
             r.DefaultCellStyle.ForeColor = r.DefaultCellStyle.SelectionForeColor = f.Want ? Look.Txt : Look.Dim;
             var c = f.State == State.Incomplete ? Look.Bad : f.State == State.Different || f.State == State.Clash ? Look.Full : f.Want ? Look.Txt : Look.Dim;
             r.Cells[4].Style.ForeColor = r.Cells[4].Style.SelectionForeColor = c;

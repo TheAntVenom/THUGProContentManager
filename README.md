@@ -68,12 +68,15 @@ Deleting a level also deletes its archives and level folders, unless another lev
 
 | Tab | The game shows |
 |---|---|
-| **Levels** (imported) | 80 |
+| **Levels** (imported) | 80, but see below |
 | **Skaters** | 75 |
 | **Parks** | 60, in the Free Skate list |
 | **Tricks** | 75 |
 
 The app counts as you tick, and won't turn on more than the game can show.
+
+> [!WARNING]
+> **Game crashing with lots of levels?** THUG Pro's limit is 80, but it may crash before that: one player reported crashes with 76. Try to keep it to 70 or fewer. The app warns you above that, but still lets you go up to 80.
 
 > [!IMPORTANT]
 > **Can't save a park online?** The online **Save Park** menu lists your skaters *and* parks together, and stops at 75. If you have 75 or more of the two combined, you can't save a park there. The **Both** counter on the Skaters and Parks tabs keeps track: it turns orange when that list is full and red when it's over.

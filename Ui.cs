@@ -10,7 +10,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("THUG Pro Content Manager")]
-[assembly: AssemblyVersion("1.2.1.0")]
+[assembly: AssemblyVersion("1.2.2.0")]
 
 static class Look
 {
@@ -324,13 +324,22 @@ abstract class Page : Panel
 
 class LevelPage : Page
 {
-    readonly Label count;
-    public LevelPage(string root) : base("Levels", new LevelStore(root)) { count = Counter(); Begin(); }
+    readonly Label count, note;
+    public LevelPage(string root) : base("Levels", new LevelStore(root)) { count = Counter(); Begin(); note = Note(); }
 
     protected override string[] Columns { get { return new[] { "Level|32", "File name|25", "Made by|17" }; } }
     public override bool Holds(Kind k) { return k == Kind.Level; }
     protected override object[] Cells(Item l) { return new object[] { l.Name, l.Id, l.Creator }; }
-    public override void ShowCounts() { SetCount(count, items.Count(l => l.Want), LevelStore.Limit, "Levels"); }
+    public override void ShowCounts()
+    {
+        SetCount(count, Ticked, LevelStore.Limit, "Levels");
+        note.Visible = Ticked > LevelStore.Steady;
+        if (!note.Visible) return;
+        if (Ticked <= LevelStore.Limit) count.ForeColor = Look.Full;
+        note.ForeColor = count.ForeColor;
+        note.Text = "The game may crash with more than " + LevelStore.Steady + " levels on, even though its limit is " + LevelStore.Limit +
+            ". If it does, untick at least " + (Ticked - LevelStore.Steady) + ".";
+    }
 }
 
 // The skaters or the parks. Both tabs show the two together as well, because the online Save Park menu does.

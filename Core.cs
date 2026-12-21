@@ -281,6 +281,7 @@ public class SaveStore : Store
 public class LevelStore : Store
 {
     public const int Limit = 80;
+    public const int Steady = 70;       // players have had crashes with more on than this
     string Data { get { return Path.Combine(Root, "Data"); } }
 
     public LevelStore(string root) : base(root) { }

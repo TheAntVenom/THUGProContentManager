@@ -142,6 +142,31 @@ static class Tests
         Ok((Throws(() => tr.Plan(ls, "Disabled")) ?? "").Contains("76 tricks"), "more than 75 tricks is refused");
     }
 
+    // Only the plan: really deleting would fill the Recycle Bin with test files on every build.
+    static void Deleting()
+    {
+        Add("", "One", "Data\\Pre", true); Add("Off", "Two", "Data\\UNUSED\\Pre", true); Add("", "Same", "Data\\Pre", false); Add("Off", "Same", null, false);
+        Put("Data\\Levels\\One\\One.qb", "q"); Put("Data\\Levels\\One_sky\\s", "q"); Put("Data\\Levels\\Other\\o", "q"); Put("Data\\Sounds\\One\\a.snd", "s");
+        // this one uses an archive and the sky of One
+        Put("Thief.level.json", "{ \"scene_name\": \"Thief\", \"sky_scene_name\": \"one_SKY\", \"level_pre\": \"ONEscn.pre\", }");
+        var st = new LevelStore(U); string before = Snap();
+        Func<Removal, string> show = r => string.Join(" ", r.Listed.Concat(r.Data).Select(p => p.Substring(U.Length + 1)).OrderBy(x => x, StringComparer.Ordinal));
+        string got = show(st.PlanDelete(new[] { "\\one" }));
+        Ok(got == "Data\\Levels\\One Data\\Pre\\One_scripts.prx Data\\Pre\\Onecol.prx One.level.dat One.level.json", "deleting takes a level's own data, not what another uses: " + got);
+        got = show(st.PlanDelete(new[] { "\\one", "\\thief" }));
+        Ok(got.Contains("Onescn.prx") && got.Contains("One_sky") && !got.Contains("Sounds"), "deleting both takes the rest, but never sounds");
+        got = show(st.PlanDelete(new[] { "off\\two" }));
+        Ok(got == "Data\\UNUSED\\Pre\\Two_scripts.prx Data\\UNUSED\\Pre\\Twocol.prx Data\\UNUSED\\Pre\\Twoscn.prx Off\\Two.level.dat Off\\Two.level.json", "parked data goes too");
+        Ok(show(st.PlanDelete(new[] { "off\\same" })) == "Off\\Same.level.json", "a second copy goes without the data the first needs");
+        Ok(Throws(() => st.PlanDelete(new[] { "\\one", "\\nothere" })) != null, "files that changed meanwhile stop it");
+        var r1 = st.PlanDelete(new[] { "\\one" });
+        using (File.Open(Path.Combine(U, "Data\\Levels\\One\\One.qb"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            Ok((Throws(() => Store.Delete(r1, IntPtr.Zero)) ?? "").Contains("Nothing was deleted"), "a file in use stops it");
+        Ok(Snap() == before, "and nothing is gone");
+        Put("A.SKA", "a"); Put("A.PRK", "a");
+        Ok(show(new SaveStore(U, Kind.Skater).PlanDelete(new[] { "\\a.ska" })) == "A.SKA", "a skater goes alone");
+    }
+
     static int Main()
     {
         U = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "testuser");
@@ -205,6 +230,8 @@ static class Tests
         Saves();
         Directory.Delete(U, true);
         Imports();
+        Directory.Delete(U, true);
+        Deleting();
         Directory.Delete(U, true);
         Console.WriteLine(bad == 0 ? "ALL PASS" : bad + " FAILED");
         return bad;

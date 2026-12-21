@@ -1,10 +1,12 @@
 // Finds THUG Pro's imported levels, created skaters, parks and tricks, and moves them in and out of the
 // folders the game reads. An item is "active" when its files are directly in that folder and "inactive"
-// when they are in a sub-folder, where the game doesn't look. Nothing here deletes or overwrites a file.
+// when they are in a sub-folder, where the game doesn't look. Nothing here overwrites a file, and deleting
+// sends files to the Recycle Bin.
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -32,6 +34,9 @@ public class Item
 
 public class Move { public string From, To; }
 
+// What deleting some items takes away: the files that put them on the game's list, and data only they use
+public class Removal { public List<Item> Items; public List<string> Listed, Data; }
+
 // A folder the game reads, with the sub-folders that hold what is turned off.
 public abstract class Store
 {
@@ -43,6 +48,7 @@ public abstract class Store
     public abstract List<Item> Scan();
     protected abstract void CheckLimits(List<Item> items);
     protected virtual void PlanData(List<Item> on, Mover mover) { }
+    protected virtual IEnumerable<string> OwnData(List<Item> gone, List<Item> rest) { return new string[0]; }
     protected virtual bool OffLimits(string topFolder) { return false; }
 
     public void MakeDefaultFolder()
@@ -185,6 +191,45 @@ public abstract class Store
     {
         return Enumerable.Reverse(moves).Select(m => new Move { From = m.To, To = m.From }).ToList();
     }
+
+    // Looks at the disk again, so that data another level needs by now is never on the list.
+    public Removal PlanDelete(IEnumerable<string> keys)
+    {
+        var wanted = new HashSet<string>(keys);
+        var all = Scan();
+        var gone = all.Where(l => wanted.Contains(l.Key)).ToList();
+        if (gone.Count != wanted.Count) throw new ManagerError("Some of these files have changed or moved. Nothing was deleted. Select them again.");
+        return new Removal
+        {
+            Items = gone, Listed = gone.SelectMany(l => l.Files).ToList(),
+            Data = OwnData(gone, all.Where(l => !wanted.Contains(l.Key)).ToList()).ToList()
+        };
+    }
+
+    public static void Delete(Removal r, IntPtr window)
+    {
+        foreach (var f in r.Listed.Concat(r.Data).SelectMany(p => Directory.Exists(p) ? Directory.GetFiles(p, "*", SearchOption.AllDirectories) : new[] { p }))
+            try { File.Open(f, FileMode.Open, FileAccess.Read, FileShare.None).Close(); }
+            catch (Exception e) { throw new ManagerError("A file can't be deleted right now:\n" + e.Message + "\n\nNothing was deleted."); }
+        // the listing first, so the game never lists a level whose data is gone
+        Recycle(r.Listed, window);
+        Recycle(r.Data, window);
+    }
+
+    static void Recycle(List<string> paths, IntPtr window)
+    {
+        if (paths.Count == 0) return;
+        var op = new FileOp { Window = window, Func = 3, From = string.Join("\0", paths) + "\0\0",
+            Flags = 0x40 | 0x10 | 0x4000 };      // to the Recycle Bin, without asking again, but ask if something won't fit in it
+        SHFileOperation(ref op);
+        var left = paths.Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
+        if (left.Count > 0) throw new ManagerError("These weren't deleted and are still here:\n\n" + string.Join("\n", left.Take(10)) +
+            (left.Count > 10 ? "\nand " + (left.Count - 10) + " more" : "") + "\n\nAnything that was deleted is in the Recycle Bin.");
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct FileOp { public IntPtr Window; public uint Func; public string From, To; public ushort Flags; public int Aborted; public IntPtr Names; public string Title; }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperation(ref FileOp op);
 }
 
 // Created skaters (.SKA), parks (.PRK) and tricks (.CAT) in the game's Save folder
@@ -341,6 +386,18 @@ public class LevelStore : Store
             if (File.Exists(p) || HasFiles(p)) return p;
         }
         return null;
+    }
+
+    // Archives and level folders that no other level names. Sounds and models are never on this list,
+    // because there is no telling which levels use them.
+    protected override IEnumerable<string> OwnData(List<Item> gone, List<Item> rest)
+    {
+        var roots = new[] { Data }.Concat(ParkedRoots()).ToList();
+        Func<string, Func<Item, IEnumerable<string>>, IEnumerable<string>> own = (kind, names) =>
+            gone.SelectMany(names).Except(rest.SelectMany(names), StringComparer.OrdinalIgnoreCase)
+                .Where(n => n == n.TrimEnd('.', ' '))       // Windows drops these, which would make it another name
+                .SelectMany(n => roots.Select(r => Path.Combine(r, kind, n)));
+        return own("Pre", l => l.Archives).Where(File.Exists).Concat(own("Levels", LooseFolders).Where(Directory.Exists));
     }
 
     // Brings back data that was put away by hand.

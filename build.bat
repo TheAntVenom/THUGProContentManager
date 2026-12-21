@@ -6,5 +6,5 @@ set "ZIP=/r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll"
 if not exist build mkdir build
 "%CSC%" /nologo /warn:4 %ZIP% /out:build\Tests.exe Core.cs Import.cs Tests.cs || exit /b 1
 build\Tests.exe || exit /b 1
-"%CSC%" /nologo /warn:4 /optimize /target:winexe %ZIP% /win32manifest:app.manifest /out:THUGProContentManager.exe Core.cs Import.cs Ui.cs ImportUi.cs || exit /b 1
+"%CSC%" /nologo /warn:4 /optimize /target:winexe %ZIP% /win32manifest:app.manifest /win32icon:app.ico /resource:app.ico /out:THUGProContentManager.exe Core.cs Import.cs Ui.cs ImportUi.cs || exit /b 1
 echo BUILD OK

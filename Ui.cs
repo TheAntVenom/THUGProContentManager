@@ -10,7 +10,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("THUG Pro Content Manager")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 static class Look
 {
@@ -41,6 +41,8 @@ static class Look
         return b;
     }
 
+    static readonly Icon AppIcon = new Icon(Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"));
+
     public static void Window(Form f, string title)
     {
         f.AutoScaleDimensions = new SizeF(96, 96);
@@ -48,6 +50,7 @@ static class Look
         f.Font = new Font("Segoe UI", 9.75f);
         f.Text = title;
         f.BackColor = Back; f.ForeColor = Txt;
+        f.Icon = AppIcon;
         f.StartPosition = f is MainForm ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
         f.HandleCreated += (s, e) =>
         {
@@ -115,7 +118,7 @@ abstract class Page : Panel
     readonly DataGridView grid;
     readonly FlowLayoutPanel info;
     readonly Label status = new Label();
-    readonly Button apply, undoBtn;
+    readonly Button apply, undoBtn, delete;
     readonly List<KeyValuePair<string, Func<Item, bool>>> filters = new List<KeyValuePair<string, Func<Item, bool>>>();
 
     protected abstract string[] Columns { get; }        // between the tick and "Now in", with their widths: "Level|32"
@@ -124,6 +127,7 @@ abstract class Page : Panel
 
     public readonly string Title;
     public Action Changed = () => { }, ApplyAll, UndoAll;     // the window's: Apply and Undo cover every tab
+    public Action<Page> Delete;
 
     protected Page(string title, Store store)
     {
@@ -145,6 +149,8 @@ abstract class Page : Panel
         bottom.Controls.Add(apply);
         undoBtn = Look.MakeButton("Undo last", (s, e) => UndoAll());
         bottom.Controls.Add(undoBtn);
+        delete = Look.MakeButton("Delete selected...", (s, e) => Delete(this));
+        bottom.Controls.Add(delete);
         bottom.Controls.Add(Look.MakeButton("Open folder", (s, e) => Process.Start("explorer.exe", "\"" + store.Root + "\"")));
 
         info = Look.Bar(DockStyle.Bottom);
@@ -157,6 +163,9 @@ abstract class Page : Panel
         search.TextChanged += (s, e) => Fill();
         show.SelectedIndexChanged += (s, e) => { if (!filling) Fill(); };
         Look.OnTick(grid, Toggle);
+        grid.SelectionChanged += (s, e) => delete.Enabled = grid.SelectedRows.Count > 0;
+        grid.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete && grid.SelectedRows.Count > 0) { e.Handled = true; Delete(this); } };
+        delete.Enabled = false;
     }
 
     // Called once the page's own fields are set up
@@ -298,6 +307,9 @@ abstract class Page : Panel
     public IEnumerable<Item> Broken { get { return items.Where(l => l.Want && !l.Active && l.Missing.Count > 0); } }
     public List<Move> Plan() { return store.Plan(items, folder.Text); }
 
+    // The highlighted rows, whatever their ticks
+    public Removal PlanDelete() { return store.PlanDelete(grid.SelectedRows.Cast<DataGridViewRow>().Select(r => ((Item)r.Tag).Key).ToList()); }
+
     // After the files moved: the ticks are done, so start again from what is on disk.
     public void Restart() { items.Clear(); Reload(false); }
 
@@ -405,7 +417,7 @@ class MainForm : Form
             var paths = (string[])e.Data.GetData(DataFormats.FileDrop);
             BeginInvoke((Action)(() => { Activate(); Import(paths); }));        // Explorer waits until this returns
         };
-        foreach (var p in pages) { p.Changed = ShowState; p.ApplyAll = Apply; p.UndoAll = Undo; Controls.Add(p); }
+        foreach (var p in pages) { p.Changed = ShowState; p.ApplyAll = Apply; p.UndoAll = Undo; p.Delete = Delete; Controls.Add(p); }
         Controls.Add(bar);
         ResumeLayout();
         PerformLayout();
@@ -438,7 +450,7 @@ class MainForm : Form
     bool GameClosed()
     {
         if (!realGame || !new[] { "THUGPro", "THUGProLauncher" }.Any(n => Process.GetProcessesByName(n).Length > 0)) return true;
-        Say("Close THUG Pro first, then try again. Nothing was moved.");
+        Say("Close THUG Pro first, then try again. Nothing was changed.");
         return false;
     }
 
@@ -467,6 +479,30 @@ class MainForm : Form
             ShowState("Done - " + t + ".");
         }
         catch (Exception e) { Say(e.Message); foreach (var p in pages) p.Reload(false); }
+    }
+
+    void Delete(Page p)
+    {
+        if (!GameClosed()) return;
+        try
+        {
+            var r = p.PlanDelete();
+            int n = r.Items.Count;
+            string what = p.Title.ToLowerInvariant();
+            if (n == 1) what = what.TrimEnd('s');
+            var names = r.Items.Take(15).Select(l => l.Name + (l.Active ? "" : "  (in " + l.Folder + ")"));
+            if (MessageBox.Show(this, "Are you sure you want to delete " + (n == 1 ? "this " : "these " + n + " ") + what + "?\n\n" +
+                string.Join("\n", names) + (n > 15 ? "\nand " + (n - 15) + " more" : "") +
+                "\n\nYou can get " + (n == 1 ? "it" : "them") + " back from the Recycle Bin, but not with Undo last." +
+                (p.Holds(Kind.Level) ? " Sounds and models stay, because other levels may use them." : ""),
+                "Delete " + what, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (!GameClosed()) return;
+            undo = null;        // it may be about files that are gone now
+            Store.Delete(r, Handle);
+            p.Reload(false);
+            ShowState("Deleted " + n + " " + what + ". " + (n == 1 ? "It's" : "They're") + " in the Recycle Bin.");
+        }
+        catch (Exception e) { Say(e.Message); foreach (var x in pages) x.Reload(false); }
     }
 
     void PickFiles()

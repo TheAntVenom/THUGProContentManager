@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="images/icon.png" width="110" alt="A skateboard">
+
 # THUG Pro Content Manager
 
 **Have more levels, skaters and parks than THUG Pro can list? Pick which ones it shows.**
@@ -15,7 +17,7 @@
 
 <br>
 
-THUG Pro's menus only fit so much. Once you have more than that, some of your content won't show up. This small app lists everything you have, lets you tick what you want in the game, and moves the rest out of the way. **Nothing is ever deleted.**
+THUG Pro's menus only fit so much. Once you have more than that, some of your content won't show up. This small app lists everything you have, lets you tick what you want in the game, and moves the rest out of the way. **Nothing is deleted unless you ask.**
 
 ## 🛹 How to use it
 
@@ -49,6 +51,14 @@ Tick what you want and click **Import**. Levels come in with their sounds and mo
 
 Older versions of Windows may not open `.rar` and `.7z` files. If that happens, extract them yourself and import the folder. Music packs aren't imported.
 
+## 🗑️ Deleting
+
+Click a row to select it (hold **Ctrl** or **Shift** for more than one), then click **Delete selected** or press the **Delete** key. It goes by the rows you've highlighted, not the ones you've ticked. The app shows you the names and asks if you're sure first.
+
+Deleted files go to the **Recycle Bin**, so you can restore them from there. **Undo last** can't bring them back, or undo anything from before the delete.
+
+Deleting a level also deletes its archives and level folders, unless another level uses them. Its sounds and models stay, because the app can't tell which levels need them.
+
 ## 📋 The limits
 
 | Tab | The game shows |
@@ -74,11 +84,12 @@ Whatever you untick moves to a sub-folder called `Disabled`, where the game does
 
 ## 🛡️ Keeping your files safe
 
-- **Nothing is deleted or overwritten.** If a file with the same name is in the way, the app leaves it alone.
+- **Nothing is overwritten.** If a file with the same name is in the way, the app leaves it alone.
+- **Deleting asks first**, and uses the Recycle Bin. If something won't fit in there, Windows asks before deleting it for good.
 - **All or nothing.** If a file can't be moved, the app puts everything back the way it was.
 - **No half-moved levels.** Custom levels can share sounds and models, so turning a level off only moves the small files that put it on the game's list. The rest stays where it is, ready for when you turn it back on.
 - **Missing files are pointed out.** Levels without their main files are marked in red, and the app asks before turning them on.
-- **It waits for the game.** Nothing moves while THUG Pro is open.
+- **It waits for the game.** Nothing is moved or deleted while THUG Pro is open.
 
 The app doesn't go online, and keeps no settings of its own.
 

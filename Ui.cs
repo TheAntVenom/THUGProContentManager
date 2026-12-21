@@ -10,7 +10,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("THUG Pro Content Manager")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 static class Look
 {
@@ -37,8 +37,65 @@ static class Look
     {
         var b = new Button { Text = t, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Field, ForeColor = Txt, Padding = new Padding(8, 1, 8, 1) };
         b.FlatAppearance.BorderColor = Color.FromArgb(75, 78, 84);
-        b.Click += h;
+        if (h != null) b.Click += h;
         return b;
+    }
+
+    public static void Window(Form f, string title)
+    {
+        f.AutoScaleDimensions = new SizeF(96, 96);
+        f.AutoScaleMode = AutoScaleMode.Dpi;
+        f.Font = new Font("Segoe UI", 9.75f);
+        f.Text = title;
+        f.BackColor = Back; f.ForeColor = Txt;
+        f.StartPosition = f is MainForm ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
+        f.HandleCreated += (s, e) =>
+        {
+            int on = 1;
+            try { DwmSetWindowAttribute(f.Handle, 20, ref on, 4); } catch (Exception) { }     // dark title bar
+        };
+    }
+
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
+
+    // A list with a tick box in front. Columns are given with their widths: "Level|32"
+    public static DataGridView MakeGrid(IEnumerable<string> columns)
+    {
+        var grid = new DataGridView();
+        grid.Dock = DockStyle.Fill;
+        grid.BackgroundColor = Back; grid.GridColor = Field; grid.BorderStyle = BorderStyle.None;
+        grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+        grid.EnableHeadersVisualStyles = false;
+        grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+        grid.ColumnHeadersDefaultCellStyle.BackColor = grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = Field;
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = Txt;
+        grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+        grid.DefaultCellStyle.BackColor = Back; grid.DefaultCellStyle.ForeColor = Txt;
+        grid.DefaultCellStyle.SelectionBackColor = Sel;
+        grid.RowHeadersVisible = false;
+        grid.AllowUserToAddRows = grid.AllowUserToDeleteRows = grid.AllowUserToResizeRows = false;
+        grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        grid.EditMode = DataGridViewEditMode.EditProgrammatically;
+        grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "On", FillWeight = 7, SortMode = DataGridViewColumnSortMode.Automatic });
+        foreach (var c in columns)
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = c.Split('|')[0], FillWeight = int.Parse(c.Split('|')[1]) });
+        // the grid flickers without this, and only lets itself be told this way
+        typeof(DataGridView).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(grid, true, null);
+        return grid;
+    }
+
+    // Clicking the box, double-clicking a row, or Space on the selected rows
+    public static void OnTick(DataGridView grid, Action<DataGridViewRow[]> toggle)
+    {
+        grid.CellClick += (s, e) => { if (e.RowIndex >= 0 && e.ColumnIndex == 0) toggle(new[] { grid.Rows[e.RowIndex] }); };
+        grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0 && e.ColumnIndex > 0) toggle(new[] { grid.Rows[e.RowIndex] }); };
+        grid.KeyDown += (s, e) =>
+        {
+            if (e.KeyCode != Keys.Space) return;
+            e.Handled = true;
+            toggle(grid.SelectedRows.Cast<DataGridViewRow>().ToArray());
+        };
     }
 }
 
@@ -48,12 +105,14 @@ abstract class Page : Panel
     readonly Store store;
     protected List<Item> items = new List<Item>();
     string signature = "";
+    HashSet<string> imported = new HashSet<string>();
+    const string JustImported = "Just imported";
     bool filling;
     readonly int lastCol;
 
     readonly TextBox search = new TextBox();
     readonly ComboBox show = new ComboBox(), folder = new ComboBox();
-    readonly DataGridView grid = new DataGridView();
+    readonly DataGridView grid;
     readonly FlowLayoutPanel info;
     readonly Label status = new Label();
     readonly Button apply, undoBtn;
@@ -91,40 +150,13 @@ abstract class Page : Panel
         info = Look.Bar(DockStyle.Bottom);
         status.AutoSize = true; status.Margin = new Padding(3, 4, 3, 2); status.ForeColor = Look.Dim;
 
-        grid.Dock = DockStyle.Fill;
-        grid.BackgroundColor = Look.Back; grid.GridColor = Look.Field; grid.BorderStyle = BorderStyle.None;
-        grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-        grid.EnableHeadersVisualStyles = false;
-        grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
-        grid.ColumnHeadersDefaultCellStyle.BackColor = grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = Look.Field;
-        grid.ColumnHeadersDefaultCellStyle.ForeColor = Look.Txt;
-        grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
-        grid.DefaultCellStyle.BackColor = Look.Back; grid.DefaultCellStyle.ForeColor = Look.Txt;
-        grid.DefaultCellStyle.SelectionBackColor = Look.Sel;
-        grid.RowHeadersVisible = false;
-        grid.AllowUserToAddRows = grid.AllowUserToDeleteRows = grid.AllowUserToResizeRows = false;
-        grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-        grid.EditMode = DataGridViewEditMode.EditProgrammatically;
-        grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-        grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "On", FillWeight = 7, SortMode = DataGridViewColumnSortMode.Automatic });
-        foreach (var c in Columns.Concat(new[] { "Now in|22" }))
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = c.Split('|')[0], FillWeight = int.Parse(c.Split('|')[1]) });
+        grid = Look.MakeGrid(Columns.Concat(new[] { "Now in|22" }));
         lastCol = grid.Columns.Count - 1;
-        // the grid flickers without this, and only lets itself be told this way
-        typeof(DataGridView).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(grid, true, null);
-
         Controls.Add(grid); Controls.Add(info); Controls.Add(bottom); Controls.Add(top);
 
         search.TextChanged += (s, e) => Fill();
         show.SelectedIndexChanged += (s, e) => { if (!filling) Fill(); };
-        grid.CellClick += (s, e) => { if (e.RowIndex >= 0 && e.ColumnIndex == 0) Toggle(new[] { grid.Rows[e.RowIndex] }); };
-        grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0 && e.ColumnIndex > 0) Toggle(new[] { grid.Rows[e.RowIndex] }); };
-        grid.KeyDown += (s, e) =>
-        {
-            if (e.KeyCode != Keys.Space) return;
-            e.Handled = true;
-            Toggle(grid.SelectedRows.Cast<DataGridViewRow>().ToArray());
-        };
+        Look.OnTick(grid, Toggle);
     }
 
     // Called once the page's own fields are set up
@@ -167,6 +199,19 @@ abstract class Page : Panel
 
     public void FocusList() { grid.Focus(); }
 
+    public string[] FolderNames { get { return store.FolderNames(); } }
+    public abstract bool Holds(Kind k);
+
+    // Narrows the list to what an import just added, if any of it is for this tab.
+    public void ShowImported(List<string> ids)
+    {
+        imported = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
+        Reload(false);
+        if (ids.Count == 0) return;
+        search.Text = "";
+        show.SelectedIndex = show.Items.IndexOf(JustImported);
+    }
+
     // Reads the folder again. Ticks not applied yet are kept.
     public void Reload(bool onlyIfChanged)
     {
@@ -189,6 +234,7 @@ abstract class Page : Panel
         add("Ticked", l => l.Want);
         add("Not ticked", l => !l.Want);
         add("Changed", l => l.Want != l.Active);
+        if (imported.Count > 0) add(JustImported, l => imported.Contains(l.Id));
         foreach (var name in folders) { string n = name; add("In " + n, l => l.Folder.Equals(n, StringComparison.OrdinalIgnoreCase)); }
         show.Items.Clear();
         show.Items.AddRange(filters.Select(f => (object)f.Key).ToArray());
@@ -270,6 +316,7 @@ class LevelPage : Page
     public LevelPage(string root) : base("Levels", new LevelStore(root)) { count = Counter(); Begin(); }
 
     protected override string[] Columns { get { return new[] { "Level|32", "File name|25", "Made by|17" }; } }
+    public override bool Holds(Kind k) { return k == Kind.Level; }
     protected override object[] Cells(Item l) { return new object[] { l.Name, l.Id, l.Creator }; }
     public override void ShowCounts() { SetCount(count, items.Count(l => l.Want), LevelStore.Limit, "Levels"); }
 }
@@ -279,16 +326,18 @@ class SavePage : Page
 {
     readonly Label count, total, note;
     readonly int limit;
+    readonly Kind kind;
     public SavePage Other;              // the tab with the other kind
 
     public SavePage(string root, Kind kind, string title, int limit) : base(title, new SaveStore(root, kind))
     {
-        this.limit = limit;
+        this.limit = limit; this.kind = kind;
         count = Counter(); Divider(); total = Counter(); note = Note();
         Begin();
     }
 
     protected override string[] Columns { get { return new[] { "Name|54", "Last saved|17" }; } }
+    public override bool Holds(Kind k) { return k == kind; }
     protected override object[] Cells(Item l) { return new object[] { l.Name, l.Saved.ToString("yyyy-MM-dd") }; }
 
     public override void ShowCounts()
@@ -312,6 +361,7 @@ class TrickPage : Page
     public TrickPage(string root) : base("Tricks", new SaveStore(root, Kind.Trick)) { count = Counter(); Begin(); }
 
     protected override string[] Columns { get { return new[] { "Trick|54", "Last saved|17" }; } }
+    public override bool Holds(Kind k) { return k == Kind.Trick; }
     protected override object[] Cells(Item l) { return new object[] { l.Name, l.Saved.ToString("yyyy-MM-dd") }; }
     public override void ShowCounts() { SetCount(count, items.Count(l => l.Want), SaveStore.TrickLimit, "Tricks"); }
 }
@@ -321,22 +371,16 @@ class MainForm : Form
     readonly Page[] pages;
     readonly Button[] tabs;
     readonly bool realGame;
-    List<Move> undo;
-
-    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
+    readonly string game;
+    Func<string> undo;          // takes back the last Apply or Import, and says what it did
 
     public MainForm(string game, bool real)
     {
-        realGame = real;
+        realGame = real; this.game = game;
         SuspendLayout();
-        AutoScaleDimensions = new SizeF(96, 96);
-        AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Segoe UI", 9.75f);
-        Text = "THUG Pro Content Manager";
-        BackColor = Look.Back; ForeColor = Look.Txt;
+        Look.Window(this, "THUG Pro Content Manager");
         ClientSize = new Size(860, 720);
         MinimumSize = new Size(760, 460);
-        StartPosition = FormStartPosition.CenterScreen;
 
         string save = Path.Combine(game, "Save");
         var skaters = new SavePage(save, Kind.Skater, "Skaters", SaveStore.SkaterLimit);
@@ -347,6 +391,20 @@ class MainForm : Form
         bar.Padding = new Padding(8, 8, 8, 0);
         tabs = pages.Select((p, i) => Look.MakeButton(p.Title, (s, e) => Open(i))).ToArray();
         bar.Controls.AddRange(tabs);
+        var menu = new ContextMenuStrip { BackColor = Look.Field, ForeColor = Look.Txt, ShowImageMargin = false };
+        menu.Items.Add("Archives or files...", null, (s, e) => PickFiles());
+        menu.Items.Add("Folders...", null, (s, e) => Import(FolderPicker.Pick(Handle, "Pick one or more folders to import from")));
+        Button import = null;
+        import = Look.MakeButton("Import \u25BE", (s, e) => menu.Show(import, 0, import.Height));
+        import.Margin = new Padding(24, 3, 3, 3);
+        bar.Controls.Add(import);
+        AllowDrop = true;
+        DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
+        DragDrop += (s, e) =>
+        {
+            var paths = (string[])e.Data.GetData(DataFormats.FileDrop);
+            BeginInvoke((Action)(() => { Activate(); Import(paths); }));        // Explorer waits until this returns
+        };
         foreach (var p in pages) { p.Changed = ShowState; p.ApplyAll = Apply; p.UndoAll = Undo; Controls.Add(p); }
         Controls.Add(bar);
         ResumeLayout();
@@ -404,11 +462,68 @@ class MainForm : Form
                 "\n\nTurn them on anyway?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             string t = Tallies();
             Store.Run(moves);
-            undo = moves;
+            undo = () => { Store.Run(Store.Reverse(moves)); return "The last Apply was undone."; };
             foreach (var p in pages) p.Restart();
             ShowState("Done - " + t + ".");
         }
         catch (Exception e) { Say(e.Message); foreach (var p in pages) p.Reload(false); }
+    }
+
+    void PickFiles()
+    {
+        using (var d = new OpenFileDialog { Multiselect = true, Title = "Pick one or more files to import",
+            Filter = "Archives, levels, skaters, parks and tricks|*.zip;*.rar;*.7z;*.level.json;*.level.dat;*.ska;*.prk;*.cat|All files|*.*" })
+            if (d.ShowDialog(this) == DialogResult.OK) Import(d.FileNames);
+    }
+
+    void Import(string[] paths)
+    {
+        if (paths.Length == 0) return;
+        try
+        {
+            var job = new Job();
+            using (var importer = new Importer(game, job))
+            {
+                List<Found> found = null;
+                if (!WorkForm.Run(this, "Import", job, () => found = importer.Find(paths))) return;
+                if (found.Count == 0)
+                {
+                    Say("No levels, skaters, parks or tricks were found there." + (importer.Notes.Count > 0 ? "\n\n" + string.Join("\n", importer.Notes.Take(8)) : ""));
+                    return;
+                }
+                using (var pick = new ImportForm(found, importer.Notes, pages.SelectMany(p => p.FolderNames).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()))
+                {
+                    Added added = null;
+                    while (added == null)
+                    {
+                        if (pick.ShowDialog(this) != DialogResult.OK) return;
+                        if (!GameClosed()) continue;
+                        try { if (!WorkForm.Run(this, "Import", job, () => added = importer.Copy(pick.Chosen, pick.Folder))) return; }
+                        catch (ManagerError e) { Say(e.Message); }
+                    }
+                    Imported(pick.Chosen, added);
+                }
+            }
+        }
+        catch (Exception e) { Say(e.Message); foreach (var p in pages) p.Reload(false); }
+    }
+
+    void Imported(List<Found> chosen, Added added)
+    {
+        undo = () =>
+        {
+            int kept = added.Remove();
+            return "The import was undone." + (kept > 0 ? " " + kept + " files were left, because they have changed since." : "");
+        };
+        int first = -1;
+        for (int i = 0; i < pages.Length; i++)
+        {
+            var ids = chosen.Where(f => pages[i].Holds(f.Item.Kind)).Select(f => f.Item.Id).ToList();
+            pages[i].ShowImported(ids);
+            if (ids.Count > 0 && first < 0) first = i;
+        }
+        Open(first);
+        ShowState("Imported " + chosen.Count + ", turned off for now. Tick what you want in the game, then Apply.");
     }
 
     void Undo()
@@ -416,10 +531,10 @@ class MainForm : Form
         if (undo == null || !GameClosed()) return;
         try
         {
-            Store.Run(Store.Reverse(undo));
+            string did = undo();
             undo = null;
             foreach (var p in pages) p.Restart();
-            ShowState("The last Apply was undone.");
+            ShowState(did);
         }
         catch (Exception e) { Say(e.Message); foreach (var p in pages) p.Reload(false); }
     }
@@ -432,13 +547,6 @@ class MainForm : Form
             tabs[i].BackColor = i == n ? Look.Accent : Look.Field;
         }
         pages[n].FocusList();
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        int on = 1;
-        try { DwmSetWindowAttribute(Handle, 20, ref on, 4); } catch (Exception) { }     // dark title bar
     }
 
     protected override void OnShown(EventArgs e) { base.OnShown(e); pages[0].FocusList(); }

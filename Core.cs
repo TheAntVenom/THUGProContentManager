@@ -74,6 +74,9 @@ public abstract class Store
         return s;
     }
 
+    // The full path of a sub-folder the user named
+    public string SubFolder(string name) { return Path.Combine(Root, CheckFolderName(name)); }
+
     string CheckFolderName(string name)
     {
         name = (name ?? "").Trim();
@@ -206,14 +209,18 @@ public class SaveStore : Store
             {
                 Kind kind;
                 if (!Types.TryGetValue(Path.GetExtension(f), out kind) || !kinds.Contains(kind)) continue;
-                string folder = Short(dir);
-                found.Add(new Item
-                {
-                    Kind = kind, Id = Path.GetFileName(f), Name = Path.GetFileNameWithoutExtension(f),
-                    Folder = folder, Want = folder == "", Saved = File.GetLastWriteTime(f), Files = { f }
-                });
+                found.Add(Read(f, Short(dir)));
             }
         return found.OrderBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    public static Item Read(string file, string folder)
+    {
+        return new Item
+        {
+            Kind = Types[Path.GetExtension(file)], Id = Path.GetFileName(file), Name = Path.GetFileNameWithoutExtension(file),
+            Folder = folder, Want = folder == "", Saved = File.GetLastWriteTime(file), Files = { file }
+        };
     }
 
     protected override void CheckLimits(List<Item> items)
@@ -252,7 +259,7 @@ public class LevelStore : Store
                 l.Files.Add(f);
             }
         }
-        foreach (var l in found.Values) Describe(l);
+        foreach (var l in found.Values) { Read(l); FindMissing(l); }
         return found.Values.OrderBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
@@ -261,7 +268,8 @@ public class LevelStore : Store
     // the same settings' ids in a .level.dat
     static readonly uint[] Ids = { 0xC8F97AE8, 0x43F9159C, 0xBA7AEAFD, 0xF9D98B10, 0x57A72F8D, 0xCB762BCC, 0xA7590CDD };
 
-    void Describe(Item l)
+    // Fills in what the level's own files say about it.
+    public static void Read(Item l)
     {
         var v = new string[Keys.Length];
         string json = l.Files.FirstOrDefault(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
@@ -287,14 +295,21 @@ public class LevelStore : Store
         l.Sky = SafeName(v[3]);
         l.Archives = v.Skip(4).Select(SafeName).Where(x => x != null)
                       .Select(x => Path.ChangeExtension(x, ".prx")).ToArray();
+    }
 
-        if (l.Archives.Length > 0)
-        {
-            foreach (var a in l.Archives)
-                if (!File.Exists(Path.Combine(Data, "Pre", a)) && FindParked("Pre", a) == null) l.Missing.Add(a);
-        }
-        else if (!HasFiles(Path.Combine(Data, "Levels", l.Scene)) && FindParked("Levels", l.Scene) == null)
-            l.Missing.Add("Levels\\" + l.Scene);
+    void FindMissing(Item l)
+    {
+        if (l.Archives.Length > 0) l.Missing.AddRange(l.Archives.Where(a => !HasArchive(a)));
+        else if (!HasLoose(l.Scene)) l.Missing.Add("Levels\\" + l.Scene);
+    }
+
+    public bool HasArchive(string name) { return File.Exists(Path.Combine(Data, "Pre", name)) || FindParked("Pre", name) != null; }
+    public bool HasLoose(string scene) { return HasFiles(Path.Combine(Data, "Levels", scene)) || FindParked("Levels", scene) != null; }
+
+    // The folders in Data\Levels a level can have. Some come with a sky folder that their settings don't name.
+    public static IEnumerable<string> LooseFolders(Item l)
+    {
+        return new[] { l.Scene, l.Sky, l.Scene + "_sky", l.Id, l.Id + "_sky" }.Where(x => x != null).Distinct(StringComparer.OrdinalIgnoreCase);
     }
 
     static string DatString(byte[] b, uint id)
@@ -339,10 +354,9 @@ public class LevelStore : Store
                     string p = FindParked("Pre", a);
                     if (p != null) mover.Add(p, Path.Combine(Data, "Pre", a), null);
                 }
-            // some levels come with a sky folder that their settings don't name
-            foreach (var d in new[] { l.Scene, l.Sky, l.Scene + "_sky", l.Id, l.Id + "_sky" }.Distinct(StringComparer.OrdinalIgnoreCase))
+            foreach (var d in LooseFolders(l))
             {
-                string p = d == null ? null : FindParked("Levels", d);
+                string p = FindParked("Levels", d);
                 if (p != null) mover.AddTree(p, Path.Combine(Data, "Levels", d));
             }
         }

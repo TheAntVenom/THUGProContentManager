@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 
 static class Tests
@@ -19,6 +20,84 @@ static class Tests
     }
     static string Snap() { return string.Join("\n", Directory.GetFiles(U, "*", SearchOption.AllDirectories).OrderBy(x => x, StringComparer.Ordinal).Select(f => f + "=" + File.ReadAllText(f))); }
     static string Throws(Action a) { try { a(); } catch (ManagerError e) { return e.Message; } return null; }
+
+    static void Zip(string name, params string[] entries)
+    {
+        using (var z = ZipFile.Open(Path.Combine(U, name), ZipArchiveMode.Create))
+            foreach (var e in entries)
+                using (var w = new StreamWriter(z.CreateEntry(e.Split('=')[0]).Open())) w.Write(e.Contains('=') ? e.Split('=')[1] : "x");
+    }
+
+    static string Say(List<Found> f) { return string.Join(" ", f.Select(x => x.Item.Id + ":" + x.State + (x.Want ? "+" : ""))); }
+
+    static void Imports()
+    {
+        string root = U, game = Path.Combine(U, "game"), src = Path.Combine(U, "src");
+        // the game has levels Mine (off), Broken (an archive missing) and Vary, and a park
+        U = Path.Combine(game, "User");
+        Add("Disabled", "Mine", "Data\\Pre", true); Add("", "Broken", null, false); Add("", "Vary", "Data\\Pre", false);
+        Put("Data\\Sounds\\s\\a.snd", "mine");
+        U = Path.Combine(game, "Save");
+        Put("Old\\Park.PRK", new string('p', 35840)); Put("Same.PRK", new string('q', 35840));
+        string before = null;
+        // a pack with a folder on top, and things that aren't for the game
+        U = Path.Combine(src, "Pack\\Cool Pack\\User");
+        Add("", "Fresh", "Data\\Pre", true); Add("", "Mine", "Data\\Pre", false); Add("", "Broken", "Data\\Pre", false); Add("", "Vary", "Data\\Pre", false);
+        Put("Data\\Pre\\Varyscn.prx", "other"); Add("", "Holey", null, true);
+        Put("Data\\Sounds\\s\\a.snd", "theirs"); Put("Data\\Sounds\\s\\b.snd", "b"); Put("Data\\Models\\m\\m.mdl.xbx", "m"); Put("Data\\Models\\m\\evil.exe", "e");
+        Put("Data\\Levels\\Fresh\\Fresh.qb", "q"); Put("Data\\Levels\\Fresh_Sky\\s.scn.xbx", "q"); Put("Data\\Levels\\Stranger\\Stranger.qb", "q"); Put("Data\\Music\\m.bik", "m");
+        Put("Data\\Pre\\stray.prx", "s"); Put("readme.txt", "r"); Put("Data\\anim\\walk.ska", "anim");
+        // another pack in the same go, without sounds, whose archives must not be mixed up with the first
+        U = Path.Combine(src, "Pack2"); Add("User", "Fresh", "User\\Data\\Pre", true); Add("User", "Second", "User\\Data\\Pre", true);
+        // loose saves, one of them wrong
+        U = Path.Combine(src, "saves");
+        Put("a\\Guy.SKA", new string('g', 90112)); Put("a\\Park.PRK", new string('p', 35840)); Put("a\\Same.PRK", new string('z', 35840)); Put("a\\Bad.CAT", "short"); Put("b\\Flip.CAT", new string('f', 34816));
+        U = src;
+        Zip("in.zip", "User/Zipped.level.json={\"level_name\": \"Zip Level\", \"scene_name\": \"Zipped\", \"level_pre\": \"Zipped_scripts.pre\"}", "User/Data/Pre/Zipped_scripts.prx",
+            "../../escape.prx", "..\\escape2.prx", "C:/escape3.prx", "User/run.exe");
+        Zip("holiday.zip", "photo.jpg", "a/b.txt");
+        File.WriteAllText(Path.Combine(src, "broken.rar"), "not an archive");
+        U = root; before = Snap();
+
+        var job = new Job();
+        Added added;
+        using (var im = new Importer(game, job))
+        {
+            var f = im.Find(new[] { Path.Combine(src, "Pack"), Path.Combine(src, "Pack2"), Path.Combine(src, "saves"), Path.Combine(src, "in.zip"), Path.Combine(src, "holiday.zip"), Path.Combine(src, "broken.rar") });
+            string got = Say(f);
+            Ok(got == "Broken:Repair+ Fresh:New+ Holey:Incomplete Mine:Have Second:New+ Vary:Different Zipped:New+ Guy.SKA:New+ Park.PRK:Have Same.PRK:Different Flip.CAT:New+", "import finds and sorts everything: " + got);
+            Ok(im.Notes.Count == 2 && im.Notes.Any(n => n.Contains("broken.rar")) && im.Notes.Any(n => n.Contains("right size")), "says what it couldn't use");
+            Ok(Snap() == before, "looking changes nothing");
+            Ok(Throws(() => im.Copy(f, "Data")) != null && Throws(() => im.Copy(f, "..\\x")) != null && Snap() == before, "bad folder names are refused");
+            added = im.Copy(f.Where(x => x.Want).ToList(), "New stuff");
+        }
+        U = game;
+        Ok(Has("User\\New stuff\\Fresh.level.json") && Has("User\\New stuff\\Fresh.level.dat") && Has("User\\New stuff\\Zipped.level.json") && Has("User\\New stuff\\Second.level.json") && !Has("User\\Fresh.level.json"), "levels come in turned off");
+        Ok(new[] { "_scripts", "scn", "col" }.All(x => Has("User\\Data\\Pre\\Fresh" + x + ".prx") && Has("User\\Data\\Pre\\Broken" + x + ".prx") && Has("User\\Data\\Pre\\Second" + x + ".prx")), "with their archives");
+        Ok(!Has("User\\New stuff\\Broken.level.json"), "a repaired level isn't doubled");
+        Ok(Has("User\\Data\\Levels\\Fresh\\Fresh.qb") && Has("User\\Data\\Levels\\Fresh_Sky\\s.scn.xbx") && Has("User\\Data\\Sounds\\s\\b.snd") && Has("User\\Data\\Models\\m\\m.mdl.xbx"), "with their sky, sounds and models");
+        Ok(File.ReadAllText(Path.Combine(U, "User\\Data\\Sounds\\s\\a.snd")) == "mine" && File.ReadAllText(Path.Combine(U, "User\\Data\\Pre\\Varyscn.prx")) == "Varyscn", "nothing replaced");
+        Ok(!Has("User\\Data\\Models\\m\\evil.exe") && !Has("User\\Data\\Music\\m.bik") && !Has("User\\Data\\Pre\\stray.prx") && !Has("User\\Data\\Levels\\Stranger\\Stranger.qb"), "nothing extra");
+        Ok(Has("Save\\New stuff\\Guy.SKA") && Has("Save\\New stuff\\Flip.CAT") && !Has("Save\\New stuff\\Park.PRK"), "saves come in turned off");
+        Ok(!Directory.GetFiles(root, "escape*", SearchOption.AllDirectories).Any() && !Directory.GetDirectories(Path.GetTempPath(), "TPCM-*").Any(), "nothing escapes the zip, and the temporary folder is gone");
+        var st = new LevelStore(Path.Combine(game, "User")); var ls = st.Scan();
+        Ok(ls.Where(l => l.Id != "Holey").All(l => l.Missing.Count == 0), "everything imported is complete");
+        U = root;
+        Ok(added.Remove() == 0 && Snap() == before && !Directory.Exists(Path.Combine(game, "User\\New stuff")), "undo takes away exactly what came in");
+
+        using (var im = new Importer(game, job))
+        {
+            var f = im.Find(new[] { Path.Combine(src, "Pack2\\User\\Second.level.json"), Path.Combine(src, "saves\\a\\Guy.SKA") });
+            Ok(Say(f) == "Second:New+ Guy.SKA:New+" && f[0].Own.Count == 3, "single files work, and a level file finds its data");
+            job.Cancel = true;
+            bool stopped = false; try { im.Copy(f, "X"); } catch (OperationCanceledException) { stopped = true; }
+            Ok(stopped && Snap() == before, "cancelling leaves nothing");
+            job.Cancel = false;
+            using (File.Open(Path.Combine(src, "saves\\a\\Guy.SKA"), FileMode.Open, FileAccess.Read, FileShare.None))
+                Ok((Throws(() => im.Copy(f, "X")) ?? "").Contains("Nothing was imported") && !Directory.Exists(Path.Combine(game, "User\\X")), "a file that can't be read stops it, and nothing stays");
+        }
+        Ok(Snap() == before, "and all is as it was");
+    }
 
     static void Saves()
     {
@@ -124,6 +203,8 @@ static class Tests
         Directory.Delete(U, true);
 
         Saves();
+        Directory.Delete(U, true);
+        Imports();
         Directory.Delete(U, true);
         Console.WriteLine(bad == 0 ? "ALL PASS" : bad + " FAILED");
         return bad;

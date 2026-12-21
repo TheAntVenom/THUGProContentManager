@@ -25,10 +25,29 @@ THUG Pro's menus only fit so much. Once you have more than that, some of your co
 4. Click **Apply**. It covers every tab at once.
 5. Start the game.
 
-Changed your mind? **Undo last** reverses the last Apply, as long as the app is still open.
+Changed your mind? **Undo last** reverses the last Apply or import, as long as the app is still open.
 
 > [!TIP]
 > Use **Find** and **Show** to narrow the list down, then **Tick all shown** or **Untick all shown** to change a whole group in one go. A tab with a `*` has changes you haven't applied yet.
+
+## 📥 Importing
+
+Click **Import**, or drop files onto the window. You can pick as many folders, archives (`.zip`, `.rar`, `.7z`) and single files as you like in one go. The app looks through all of them, including archives inside folders, and lists every level, skater, park and trick it finds:
+
+| Status | What it means |
+|---|---|
+| **New** | You don't have it yet. |
+| **Adds files yours is missing** | You have the level, but not all of its files. These will complete it. |
+| **Files missing** | The download isn't complete, so the level probably won't load. |
+| **Already have it** | It's the same as yours. |
+| **Different from yours** | Yours has the same name but isn't the same. It's skipped, and yours stays as it is. |
+
+Tick what you want and click **Import**. Levels come in with their sounds and models. Everything starts turned off, so a big map pack can't push you over a limit: tick what you want in the game, then **Apply**. **Undo last** takes away exactly what the import added.
+
+> [!NOTE]
+> The app can't tell whether a level, park or skater is safe. Only import things from people you trust.
+
+Older versions of Windows may not open `.rar` and `.7z` files. If that happens, extract them yourself and import the folder. Music packs aren't imported.
 
 ## 📋 The limits
 

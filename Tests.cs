@@ -197,6 +197,16 @@ static class Tests
         }
     }
 
+    static void Where()
+    {
+        Directory.CreateDirectory(U);
+        Ok(!Install.Valid(U) && !Install.Valid(Path.Combine(U, "nowhere")), "a folder without THUG Pro isn't taken for it");
+        Put("a\\thugpro.EXE", "x"); Put("b\\User\\x", "x");
+        Ok(Install.Valid(Path.Combine(U, "a")) && Install.Valid(Path.Combine(U, "b")), "one with it is");
+        string before = Snap();
+        Ok(Install.CanWrite(Path.Combine(U, "b")) && Snap() == before, "trying whether a folder can be changed leaves nothing");
+    }
+
     // Only the plan: really deleting would fill the Recycle Bin with test files on every build.
     static void Deleting()
     {
@@ -289,6 +299,8 @@ static class Tests
         Deleting();
         Directory.Delete(U, true);
         Replacing();
+        Directory.Delete(U, true);
+        Where();
         Directory.Delete(U, true);
         Console.WriteLine(bad == 0 ? "ALL PASS" : bad + " FAILED");
         return bad;

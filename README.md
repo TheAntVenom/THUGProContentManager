@@ -23,7 +23,7 @@ THUG Pro's menus only fit so much. Once you have more than that, some of your co
 
 1. Download **`THUGProContentManager.exe`** from [Releases](../../releases/latest) and put it anywhere you like.
 2. Close THUG Pro.
-3. Open the app and tick what you want on each tab.
+3. Open the app and tick what you want on each tab. If THUG Pro isn't in its usual folder, the app asks you to pick `THUGPro.exe` first.
 4. Click **Apply**. It covers every tab at once.
 5. Start the game.
 
@@ -87,8 +87,10 @@ Whatever you untick moves to a sub-folder called `Disabled`, where the game does
 
 | What | Where it lives |
 |---|---|
-| Levels | `%LOCALAPPDATA%\THUG Pro\User` |
-| Skaters, parks and tricks | `%LOCALAPPDATA%\THUG Pro\Save` |
+| Levels | The `User` folder next to `THUGPro.exe` |
+| Skaters, parks and tricks | The `Save` folder next to `THUGPro.exe` |
+
+THUG Pro is usually in `%LOCALAPPDATA%\THUG Pro`, and the app looks there by itself. **Installed it somewhere else, or have more than one?** Click **Game folder...** and pick the `THUGPro.exe` you play with. The app remembers it. If it's in a protected folder, such as `Program Files`, you may need to run the app as administrator.
 
 ## 🛡️ Keeping your files safe
 
@@ -99,7 +101,7 @@ Whatever you untick moves to a sub-folder called `Disabled`, where the game does
 - **Missing files are pointed out.** Levels without their main files are marked in red, and the app asks before turning them on.
 - **It waits for the game.** Nothing is moved or deleted while THUG Pro is open.
 
-The app doesn't go online, and keeps no settings of its own.
+The app doesn't go online. The only thing it remembers is where THUG Pro is, if you picked a folder yourself.
 
 <details>
 <summary><b>📦 Already moved level files by hand?</b></summary>
@@ -117,7 +119,7 @@ Levels in any sub-folder of `User` are listed too, including ones that only have
 
 <br>
 
-Turn on anything you want back in the game, then delete the app. You can also move files out of the `Disabled` folders by hand.
+Turn on anything you want back in the game, then delete the app. If you picked a game folder yourself, it's remembered in the registry under `HKEY_CURRENT_USER\Software\THUG Pro Content Manager`, which you can delete too. You can also move files out of the `Disabled` folders by hand.
 
 </details>
 

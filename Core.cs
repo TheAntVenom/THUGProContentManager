@@ -12,6 +12,24 @@ using System.Text.RegularExpressions;
 
 public class ManagerError : Exception { public ManagerError(string m) : base(m) { } }
 
+// Where THUG Pro is. It keeps User and Save next to THUGPro.exe, wherever that is.
+public static class Install
+{
+    public static readonly string Usual = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "THUG Pro");
+
+    // User is enough, for those who renamed the .exe
+    public static bool Valid(string dir) { return File.Exists(Path.Combine(dir, "THUGPro.exe")) || Directory.Exists(Path.Combine(dir, "User")); }
+
+    // Windows protects some folders, such as Program Files.
+    public static bool CanWrite(string dir)
+    {
+        foreach (var d in new[] { dir, Path.Combine(dir, "User"), Path.Combine(dir, "Save") }.Where(Directory.Exists))
+            try { using (File.Create(Path.Combine(d, "TPCM-" + Guid.NewGuid().ToString("N") + ".tmp"), 1, FileOptions.DeleteOnClose)) { } }
+            catch (Exception) { return false; }
+        return true;
+    }
+}
+
 public enum Kind { Level, Skater, Park, Trick }
 
 public class Item

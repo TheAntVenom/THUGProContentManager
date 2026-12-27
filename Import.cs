@@ -586,7 +586,7 @@ public class Importer : IDisposable
             File.Copy(swap.New[i].From, put[i].From);
             File.SetAttributes(put[i].From, FileAttributes.Normal);
         }
-        var take = swap.Old.OrderBy(f => IsLevelFile(f) ? 0 : 1).Select(f => new Move { From = f, To = Path.Combine(hold, f.Substring(game.Length + 1)) }).ToList();
+        var take = swap.Old.OrderBy(f => IsLevelFile(f) ? 0 : 1).Select(f => new Move { From = f, To = Path.Combine(hold, f.Substring(game.TrimEnd('\\').Length + 1)) }).ToList();
         put = put.OrderBy(m => IsLevelFile(m.To) ? 1 : 0).ToList();         // so the game never lists a level whose data isn't there
         job.Step("Replacing");
         foreach (var m in put) MakeFolder(m.To, added);

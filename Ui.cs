@@ -8,9 +8,10 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 [assembly: AssemblyTitle("THUG Pro Content Manager")]
-[assembly: AssemblyVersion("1.2.2.0")]
+[assembly: AssemblyVersion("1.2.3.0")]
 
 static class Look
 {
@@ -420,6 +421,9 @@ class MainForm : Form
         import = Look.MakeButton("Import \u25BE", (s, e) => menu.Show(import, 0, import.Height));
         import.Margin = new Padding(24, 3, 3, 3);
         bar.Controls.Add(import);
+        var where = Look.MakeButton("Game folder...", (s, e) => ChangeGame());
+        new ToolTip().SetToolTip(where, "Now using " + game + "\nClick to pick another THUGPro.exe");
+        bar.Controls.Add(where);
         AllowDrop = true;
         DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
         DragDrop += (s, e) =>
@@ -465,6 +469,57 @@ class MainForm : Form
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e) { SetUndo(null, null); base.OnFormClosed(e); }
+
+    public string Next;         // the folder to open again with, when the user picked another
+
+    void ChangeGame()
+    {
+        string dir = PickGame(this, game);
+        if (dir == null || dir.Equals(Path.GetFullPath(game).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
+        if ((Tallies() != "" || undo != null) && MessageBox.Show(this, "Switch to the THUG Pro in this folder?\n" + dir +
+            "\n\nTicks you haven't applied will be forgotten, and Undo last won't work for what you did here.", Text,
+            MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        Next = dir;
+        Close();
+    }
+
+    // Asks for THUGPro.exe, remembers its folder and returns it. Null when the user changed their mind.
+    static string PickGame(IWin32Window owner, string start)
+    {
+        const string title = "THUG Pro Content Manager";
+        using (var d = new OpenFileDialog { Title = "Pick THUGPro.exe in the folder THUG Pro is installed in", Filter = "THUG Pro|THUGPro*.exe|Programs|*.exe" })
+        {
+            if (Directory.Exists(start)) d.InitialDirectory = start;
+            while (d.ShowDialog(owner) == DialogResult.OK)
+            {
+                string dir = Path.GetDirectoryName(d.FileName);
+                if (!Install.Valid(dir))
+                {
+                    MessageBox.Show(owner, "THUG Pro isn't in this folder:\n" + dir + "\n\nPick the THUGPro.exe that starts your game.", title);
+                    continue;
+                }
+                if (!Install.CanWrite(dir))
+                    MessageBox.Show(owner, "Windows doesn't let this app change files in this folder:\n" + dir +
+                        "\n\nYou can look around, but to change anything, close the app, right-click it and choose \"Run as administrator\".", title);
+                Remembered = dir;
+                return dir;
+            }
+        }
+        return null;
+    }
+
+    const string Settings = @"Software\THUG Pro Content Manager";
+
+    // The folder the user picked; null for the usual one
+    static string Remembered
+    {
+        get { using (var k = Registry.CurrentUser.OpenSubKey(Settings)) return k == null ? null : k.GetValue("Game") as string; }
+        set
+        {
+            if (value.Equals(Install.Usual, StringComparison.OrdinalIgnoreCase)) Registry.CurrentUser.DeleteSubKeyTree(Settings, false);
+            else using (var k = Registry.CurrentUser.CreateSubKey(Settings)) k.SetValue("Game", value);
+        }
+    }
 
     bool GameClosed()
     {
@@ -615,12 +670,20 @@ class MainForm : Form
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         bool real = a.Length == 0;      // a folder can be given to try the program on a copy
-        string game = real ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "THUG Pro") : a[0];
-        if (!Directory.Exists(Path.Combine(game, "User")))
+        string game = real ? Remembered ?? Install.Usual : a[0];
+        if (!Install.Valid(game))
         {
-            MessageBox.Show("THUG Pro's User folder isn't here:\n" + game, "THUG Pro Content Manager");
-            return;
+            if (MessageBox.Show("THUG Pro isn't in this folder:\n" + game + "\n\nClick OK, then pick THUGPro.exe where you installed it.",
+                "THUG Pro Content Manager", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+            game = PickGame(null, null);
+            real = true;
         }
-        Application.Run(new MainForm(game, real));
+        while (game != null)
+        {
+            var f = new MainForm(game, real);
+            Application.Run(f);
+            game = f.Next;
+            real = true;
+        }
     }
 }
